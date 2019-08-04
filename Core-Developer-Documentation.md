@@ -1,4 +1,4 @@
-## Packes Overview
+## Packages Overview
 The repository is structured as a monorepo containing the core, shared ui elements, plugins and renderer. Theres also a storybook demo, which is live deployed from master to [demo.edtr.io](https://demo.edtr.io)
 
 This documentation focuses on the concepts of edtr.io and parts of the core package.
