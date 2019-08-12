@@ -73,7 +73,33 @@ This way, changes in one plugin are well isolated and don't cause rerendering of
 
 ### State Transformation with Redux
 
-`TODO`
+The editor uses redux for state transformations. To handle multiple editor instances in the same store, the store state of one instance is scoped and the whole store is a record of scoped states. Here is what the [type definition](https://github.com/edtr-io/edtr-io/blob/c39865131b7c6ca67d6c821268ed3fbf328094c0/packages/core/src/store/types.ts#L3-L18) looks like:
+```typescript
+export type EditorState = Record<string, ScopeState>
+
+export interface ScopeState {
+  plugins: {  // a record of the plugins registered on the editor instance
+    defaultPlugin: string
+    plugins: Record<string, Plugin>
+  }
+  documents: Record<string, DocumentState> // the deserialized state as detailed above 
+  focus: string | null // currently focused id
+  root: string | null // id of the root plugin (atm. always 'root')
+  clipboard: DocumentState[] // a clipboard for copy&paste of documents
+  history: HistoryState // a history of all actions to reproduce the current state (sideffect free), see below
+}
+
+export interface HistoryState {
+  initialState?: {
+    documents: ScopeState['documents']
+  }
+  undoStack: PureAction[][] // all pure actions, multiple actions may be combined to an array for cleaner undo
+  redoStack: PureAction[][] // actions pushed on undo, to allow redo.
+  pendingChanges: number // quick way of checking if there are unsaved changes
+}
+```
+
+All side effects are resolved using redux-saga and then dispatched as pure actions, which get stored in the `store.state.history`. These actions are sufficient to calculate the current state from the initial state.
 
 ## Deep dive into the core code
 ### The `<Editor>` and `<SubDocument>` Components
@@ -84,4 +110,7 @@ After the deserialization the [root `<SubDocument>` gets rendered](https://githu
 When it is a nested plugin, the plugin Component will then use the `StateType.child` helper for rendering, another `SubDocument` for every child, building up the rendered dom.
 
 ### Store: Reducer, Redux and Redux Saga
-`TODO`
+When an action is dispatched it will be passed to the [saga middleware](https://github.com/edtr-io/edtr-io/blob/c39865131b7c6ca67d6c821268ed3fbf328094c0/packages/core/src/store/saga.ts#L8-L15), which will then just call all of the sagas of a part of the store state (e.g. documents, history, ...). All of these parts use the same pattern:
+* In `actions.ts` the module can define all actions affecting the substate. Actions that can be called publicly are exported as `publicSomeActionName` (e.g. [document actions](https://github.com/edtr-io/edtr-io/blob/c39865131b7c6ca67d6c821268ed3fbf328094c0/packages/core/src/store/documents/actions.ts)) and [exposed](https://github.com/edtr-io/edtr-io/blob/c39865131b7c6ca67d6c821268ed3fbf328094c0/packages/core/src/store/index.ts#L19-L25). This way we can control which actions can be dispatched in the plugins. 
+* If the module does handle impure actions (probably the public ones), it defines a saga in the `saga.ts` file. (E.g. the [root saga](https://github.com/edtr-io/edtr-io/blob/c39865131b7c6ca67d6c821268ed3fbf328094c0/packages/core/src/store/root/saga.ts) handles the initialization of the root document and therefor deserialization of the initial state). The saga will then dispatch pure actions using `put`. (e.g. [inserting the deserialized documents](https://github.com/edtr-io/edtr-io/blob/c39865131b7c6ca67d6c821268ed3fbf328094c0/packages/core/src/store/root/saga.ts#L30))
+* Then finally there is the `reducer.ts` for the substate, resolving the pure actions triggered by sagas. It also defines selectors used for connecting.
